@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atharva Chandratre - Portfolio</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font (Fira Code for terminal feel) -->
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <style>
+        /* Apply the terminal font */
+        body, .font-mono {
+            font-family: 'Fira Code', monospace;
+        }
+
+        /* Custom scrollbar for the terminal output */
+        #terminal-output::-webkit-scrollbar {
+            width: 8px;
+        }
+        #terminal-output::-webkit-scrollbar-track {
+            background: #1e293b; /* slate-800 */
+        }
+        #terminal-output::-webkit-scrollbar-thumb {
+            background-color: #475569; /* slate-600 */
+            border-radius: 4px;
+        }
+        #terminal-output {
+            scrollbar-width: thin;
+            scrollbar-color: #475569 #1e293b;
+        }
+
+        /* Style the terminal input caret */
+        #terminal-input {
+            caret-color: #f1f5f9; /* slate-100 */
+            word-spacing: -2px; /* Tighten up spacing a bit */
+        }
+
+        /* Simple blinking cursor effect */
+        .cursor {
+            display: inline-block;
+            width: 10px;
+            height: 1.2rem;
+            background: #f1f5f9; /* slate-100 */
+            animation: blink 1s step-end infinite;
+            margin-left: 0.25rem;
+            position: relative;
+            top: 4px;
+        }
+
+        @keyframes blink {
+            50% {
+                opacity: 0;
+            }
+        }
+        
+        /* Hide our fake cursor when the real input is focused */
+        #terminal-input:focus + .cursor {
+            display: none;
+        }
+
+        /* Ensure canvas takes up its container's space */
+        #canvas-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-slate-100 p-4 sm:p-8 min-h-screen">
+
+    <!-- Main Window Container -->
+    <div class="max-w-6xl mx-auto bg-slate-900/70 backdrop-blur-sm border border-slate-700 rounded-lg shadow-2xl overflow-hidden" style="height: calc(100vh - 4rem);">
+        
+        <!-- Window Title Bar -->
+        <div class="flex items-center justify-between p-3 bg-slate-800 border-b border-slate-700">
+            <div class="flex items-center gap-2">
+                <span class="w-3 h-3 bg-red-500 rounded-full block"></span>
+                <span class="w-3 h-3 bg-yellow-500 rounded-full block"></span>
+                <span class="w-3 h-3 bg-green-500 rounded-full block"></span>
+            </div>
+            <div class="text-slate-300 text-sm">
+                <!-- EDIT: Your Name and Title -->
+                Atharva Chandratre — Engineering Student
+            </div>
+            <div class="w-16"></div> <!-- Spacer -->
+        </div>
+
+        <!-- Content Area -->
+        <div class="flex flex-col md:flex-row h-[calc(100%-49px)]">
+            
+            <!-- Left Pane (Profile Card) - Replaced with 3D Canvas -->
+            <div class="w-full md:w-1/4 p-4 border-r border-slate-700 hidden md:flex items-center justify-center overflow-hidden">
+                <!-- 3D Card Canvas Container -->
+                <div id="canvas-container" class="w-full h-96 cursor-pointer" style="min-height: 400px;">
+                    <!-- three.js canvas will be inserted here -->
+                </div>
+            </div>
+
+            <!-- Right Pane (Terminal) -->
+            <div 
+                id="terminal-container"
+                class="w-full md:w-3/4 flex flex-col h-full"
+            >
+                <!-- Clickable Command Bar -->
+                <div class="p-2 bg-slate-800/50 border-b border-slate-700 flex flex-wrap gap-x-4 gap-y-2">
+                    <span class="text-slate-400 hidden sm:inline">Commands:</span>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="help">help</button>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="about">about</button>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="projects">projects</button>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="skills">skills</button>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="experience">experience</button>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="education">education</button>
+                    <button class="command-btn text-yellow-400 hover:text-yellow-300" data-command="contact">contact</button>
+                    <button class="command-btn text-red-500 hover:text-red-400" data-command="clear">clear</button>
+                </div>
+
+                <!-- Terminal Output -->
+                <div 
+                    id="terminal-output" 
+                    class="flex-grow p-4 overflow-y-auto text-sm"
+                    onclick="document.getElementById('terminal-input').focus()"
+                >
+                    <!-- JS will print output here -->
+                    <!-- The input line will be appended here by JS -->
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const terminalOutput = document.getElementById('terminal-output');
+            const terminalContainer = document.getElementById('terminal-container');
+            let terminalInput; // Will be created and moved
+            let isTyping = false; // Flag to prevent multiple commands
+            
+            // --- 3D Card Logic ---
+            let scene, camera, renderer, pivotGroup;
+            let mouseX = 0, mouseY = 0;
+            
+            // --- NEW: Physics variables ---
+            let velocityRotX = 0, velocityRotY = 0, velocityPosY = 0;
+            let targetRotX = 0, targetRotY = 0;
+            const restPosY = 1.5; // Normal hanging position
+            const jumpPosY = 2.0; // "Jumped" up position
+            let targetPosY = restPosY;
+            const springiness = 0.05;
+            const damping = 0.85; // Less damping for more swing
+
+            const canvasContainer = document.getElementById('canvas-container');
+
+            function initThreeJS() {
+                // Scene
+                scene = new THREE.Scene();
+
+                // Camera
+                camera = new THREE.PerspectiveCamera(75, canvasContainer.clientWidth / canvasContainer.clientHeight, 0.1, 1000);
+                camera.position.z = 8; 
+
+                // Renderer
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(canvasContainer.clientWidth, canvasContainer.clientHeight);
+                renderer.setPixelRatio(window.devicePixelRatio);
+                canvasContainer.appendChild(renderer.domElement);
+
+                // --- Create Card Textures (Portrait) ---
+                const canvasWidth = 250; // Portrait width
+                const canvasHeight = 395; // Portrait height
+
+                // Front Texture
+                const cardCanvas = document.createElement('canvas');
+                cardCanvas.width = canvasWidth;
+                cardCanvas.height = canvasHeight;
+                const ctx = cardCanvas.getContext('2d');
+
+                // Card Background (Dark, matching video)
+                ctx.fillStyle = '#222222'; // Dark gray
+                ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+                // Load image
+                const img = new Image();
+                img.crossOrigin = 'Anonymous'; 
+                img.onload = () => {
+                    // Draw circular image at top-center
+                    const imgSize = 100;
+                    const imgX = (canvasWidth / 2);
+                    const imgY = 80;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(imgX, imgY, imgSize / 2, 0, Math.PI * 2, true);
+                    ctx.clip();
+                    ctx.drawImage(img, imgX - imgSize / 2, imgY - imgSize / 2, imgSize, imgSize);
+                    ctx.restore();
+
+                    // --- Draw Text (Portrait Layout) ---
+                    ctx.textAlign = 'center';
+
+                    // Draw Name (Light color)
+                    ctx.fillStyle = '#f1f5f9'; // slate-100
+                    ctx.font = 'bold 24px "Fira Code"';
+                    ctx.fillText('Atharva', canvasWidth / 2, 175);
+                    ctx.fillText('Chandratre', canvasWidth / 2, 200);
+
+                    // Draw Title
+                    ctx.fillStyle = '#34d399'; // emerald-400
+                    ctx.font = '18px "Fira Code"';
+                    ctx.fillText('Engineering', canvasWidth / 2, 240);
+                    ctx.fillText('Student', canvasWidth / 2, 260);
+
+                    // Draw Bio
+                    ctx.fillStyle = '#94a3b8'; // slate-400
+                    ctx.font = '14px "Fira Code"';
+                    ctx.fillText('Data Science, AI/ML', canvasWidth / 2, 295);
+                    ctx.fillText('& Embedded Systems', canvasWidth / 2, 315);
+
+                    // --- Create Back Texture (Portrait) ---
+                    const backCanvas = document.createElement('canvas');
+                    backCanvas.width = canvasWidth;
+                    backCanvas.height = canvasHeight;
+                    const ctxBack = backCanvas.getContext('2d');
+
+                    // Back background
+                    ctxBack.fillStyle = '#222222'; 
+                    ctxBack.fillRect(0, 0, canvasWidth, canvasHeight);
+                    
+                    // "G" logo
+                    ctxBack.fillStyle = '#f1f5f9';
+                    ctxBack.font = 'bold 120px "Fira Code"';
+                    ctxBack.textAlign = 'center';
+                    ctxBack.textBaseline = 'middle';
+                    ctxBack.fillText('G', canvasWidth / 2, canvasHeight / 2 - 50);
+                    
+                    // "Hire_me" text
+                    ctxBack.font = '24px "Fira Code"';
+                    ctxBack.fillText('Hire_me', canvasWidth / 2, canvasHeight / 2 + 50);
+
+
+                    // --- Create 3D Object (Card) ---
+                    const frontTexture = new THREE.CanvasTexture(cardCanvas);
+                    const backTexture = new THREE.CanvasTexture(backCanvas);
+                    const sideMaterial = new THREE.MeshStandardMaterial({ color: 0x444444 }); 
+
+                    const materials = [
+                        sideMaterial,   // right
+                        sideMaterial,   // left
+                        sideMaterial,   // top
+                        sideMaterial,   // bottom
+                        new THREE.MeshStandardMaterial({ map: frontTexture }),  // front
+                        new THREE.MeshStandardMaterial({ map: backTexture })    // back
+                    ];
+                    
+                    // Card Geometry (Portrait)
+                    const cardHeight = 6;
+                    const cardWidth = cardHeight * (canvasWidth / canvasHeight);
+                    const cardGeometry = new THREE.BoxGeometry(cardWidth, cardHeight, 0.05);
+                    const card = new THREE.Mesh(cardGeometry, materials);
+                    // Position card *below* the pivot point
+                    card.position.y = -(cardHeight / 2) - 0.2; 
+
+                    // --- Create Strap and Clip ---
+                    const strapMaterial = new THREE.MeshStandardMaterial({ color: 0x64748b }); // Lighter slate color
+                    const strapHeight = 5; // How long the straps are
+                    const strapGeometry = new THREE.CylinderGeometry(0.02, 0.02, strapHeight, 32);
+                    
+                    // Single strap (like video)
+                    const strap1 = new THREE.Mesh(strapGeometry, strapMaterial);
+                    strap1.position.set(0, strapHeight / 2, 0); 
+                    
+
+                    const clipMaterial = new THREE.MeshStandardMaterial({ color: 0x94a3b8 }); // slate-400
+                    const clipGeometry = new THREE.TorusGeometry(0.2, 0.05, 16, 100);
+                    const clip = new THREE.Mesh(clipGeometry, clipMaterial);
+                    clip.rotation.x = Math.PI / 2; 
+                    clip.position.y = 0; // Position clip *at* the pivot
+
+                    // --- Create Pivot Group ---
+                    pivotGroup = new THREE.Group();
+                    pivotGroup.add(card);
+                    pivotGroup.add(strap1);
+                    pivotGroup.add(clip);
+                    
+                    // Move the whole pivot group up so the card is roughly centered
+                    pivotGroup.position.y = 1.5; 
+
+                    scene.add(pivotGroup);
+
+                    // Force textures to update
+                    frontTexture.needsUpdate = true;
+                    backTexture.needsUpdate = true;
+                };
+                // EDIT: Use your own direct image link
+                img.src = 'https://i.postimg.cc/XvmqJrKj/20240911-023931-EDIT.jpg'; 
+
+
+                // Lights
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+                scene.add(ambientLight);
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+                directionalLight.position.set(5, 10, 7.5);
+                scene.add(directionalLight);
+
+                // Event Listeners
+                document.addEventListener('mousemove', onDocumentMouseMove);
+                window.addEventListener('resize', onWindowResize);
+
+                // Start animation
+                animate();
+            }
+
+            function onDocumentMouseMove(event) {
+                // Calculate mouse position in normalized device coordinates (-1 to +1) for viewport
+                mouseX = (event.clientX / window.innerWidth) * 2 - 1;
+                mouseY = -(event.clientY / window.innerHeight) * 2 + 1;
+                
+                // --- NEW: Update targets for physics ---
+                targetRotY = mouseX * 0.8;
+                targetRotX = mouseY * 0.5;
+
+                // Calculate proximity (1 = center, 0 = far)
+                const proximity = 1 - Math.min(1, Math.sqrt(mouseX * mouseX + mouseY * mouseY) / 1.5);
+                // Set target Y position based on proximity
+                targetPosY = restPosY + proximity * (jumpPosY - restPosY);
+            }
+
+            function onWindowResize() {
+                if (canvasContainer) {
+                    const width = canvasContainer.clientWidth;
+                    const height = canvasContainer.clientHeight;
+                    
+                    if (width > 0 && height > 0) {
+                        camera.aspect = width / height;
+                        camera.updateProjectionMatrix();
+                        renderer.setSize(width, height);
+                    }
+                }
+            }
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if (pivotGroup) {
+                    // --- NEW: Spring physics for swing and jump ---
+                    
+                    // Swing physics (Rotation)
+                    const forceRotX = (targetRotX - pivotGroup.rotation.x) * springiness;
+                    velocityRotX = (velocityRotX + forceRotX) * damping;
+                    pivotGroup.rotation.x += velocityRotX;
+                    
+                    const forceRotY = (targetRotY - pivotGroup.rotation.y) * springiness;
+                    velocityRotY = (velocityRotY + forceRotY) * damping;
+                    pivotGroup.rotation.y += velocityRotY;
+
+                    // Jump physics (Position)
+                    const forcePosY = (targetPosY - pivotGroup.position.y) * springiness;
+                    velocityPosY = (velocityPosY + forcePosY) * damping;
+                    pivotGroup.position.y += velocityPosY;
+                }
+                renderer.render(scene, camera);
+            }
+
+            // Only init if we are on a non-mobile screen (where the canvas exists)
+            if (window.innerWidth > 768) {
+                 initThreeJS();
+            }
+            
+            // --- END 3D Card Logic ---
+
+
+            // --- NEW Terminal & Typing Logic ---
+
+            // Utility function for delays
+            const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+            // Utility function to type out HTML
+            async function typeEffect(element, html, delay = 20) {
+                const lines = html.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+                for (const line of lines) {
+                    const lineEl = document.createElement('div');
+                    lineEl.innerHTML = line; // Set innerHTML to render links, colors, etc.
+                    element.appendChild(lineEl);
+                    scrollToBottom();
+                    await sleep(delay);
+                }
+            }
+
+            // Helper function to scroll to bottom
+            function scrollToBottom() {
+                terminalOutput.scrollTop = terminalOutput.scrollHeight;
+            }
+
+            // Creates a new input line
+            function createNewInputLine() {
+                const inputLine = document.createElement('div');
+                inputLine.className = 'flex items-center';
+                inputLine.innerHTML = `
+                    <span class="text-green-400">9tharva@portfolio:~$</span>
+                    <input 
+                        type="text" 
+                        id="terminal-input"
+                        class="bg-transparent border-none text-slate-100 focus:outline-none flex-grow ml-2"
+                        autofocus
+                        autocomplete="off"
+                        autocapitalize="none"
+                    >
+                    <span class="cursor"></span>
+                `;
+                terminalOutput.appendChild(inputLine);
+                
+                terminalInput = document.getElementById('terminal-input');
+                terminalInput.focus();
+                
+                // Add the keydown listener to the new input
+                terminalInput.addEventListener('keydown', handleCommand);
+                scrollToBottom();
+            }
+
+            // --- EDIT YOUR PORTFOLIO CONTENT HERE ---
+            // All 'output' functions are now 'async' and use 'typeEffect'
+            const commands = {
+                'help': {
+                    description: 'Lists all available commands.',
+                    run: async (outputEl) => {
+                        const commandList = Object.keys(commands).map(cmd => `
+                            <div class="flex">
+                                <span class="text-yellow-400 w-24">${cmd}</span>
+                                <span class="text-slate-300">${commands[cmd].description}</span>
+                            </div>
+                        `).join('\n');
+                        
+                        await typeEffect(outputEl, `
+                            <div>Available commands:</div>
+                            ${commandList}
+                        `, 30);
+                    }
+                },
+                'welcome': {
+                    description: 'Displays the welcome message.',
+                    run: async (outputEl) => {
+                        await typeEffect(outputEl, `
+                            <div class="text-green-400 font-bold text-lg mb-2">Welcome to My Interactive Portfolio!</div>
+                            <div>Hi, I'm <span class="font-bold text-white">Atharva Hemant Chandratre</span>, an Engineering Student.</div>
+                            <div class="mt-2">Type '<span class="text-yellow-400">help</span>' to see all available commands.</div>
+                        `, 50);
+                    }
+                },
+                'about': {
+                    description: 'Learn more about me.',
+                    run: async (outputEl) => {
+                         await typeEffect(outputEl, `
+                            <div class="text-cyan-400 font-bold text-lg mb-2">About Me</div>
+                            <div>Hi, I'm <span class="font-bold text-white">Atharva Hemant Chandratre</span>.</div>
+                            <div class="mt-2">I am an engineering student with strong foundations in DSA, Computer Networks, and OS, with hands-on experience in Data Science, AI/ML, Embedded Systems, and Software Development.</div>
+                            <div class="mt-2">Seeking to contribute as a Software Engineer, applying problem-solving, adaptability, and collaboration to deliver innovative technology solutions.</div>
+                        `, 30);
+                    }
+                },
+                'projects': {
+                    description: 'View my recent projects.',
+                    run: async (outputEl) => {
+                         await typeEffect(outputEl, `
+                            <div class="text-cyan-400 font-bold text-lg mb-2">Projects</div>
+                            
+                            <div class="font-bold text-white mt-3">1. AI Crop Recommendation</div>
+                            <div class="text-slate-300 pl-4">ML pipeline with soil/weather data.</div>
+                            
+                            <div class="font-bold text-white mt-3">2. AI-driven Air Quality Monitoring</div>
+                            <div class="text-slate-300 pl-4">Satellite + ML (Hackathon project).</div>
+                            
+                            <div class="font-bold text-white mt-3">3. ESP32 Surveillance Vehicle</div>
+                            <div class="text-slate-300 pl-4">Real-time video + wireless control.</div>
+                            
+                            <div class="font-bold text-white mt-3">4. Radar System (Arduino)</div>
+                            <div class="text-slate-300 pl-4">Ultrasonic detection + visualization.</div>
+                            
+                            <div class="font-bold text-white mt-3">5. Morse Code (FPGA)</div>
+                            <div class="text-slate-300 pl-4">Real-time digital communication.</div>
+                        `, 50);
+                    }
+                },
+                'skills': {
+                    description: 'See my technical skills.',
+                    run: async (outputEl) => {
+                        await typeEffect(outputEl, `
+                            <div class="text-cyan-400 font-bold text-lg mb-2">Skills</div>
+                            
+                            <div class="font-bold text-white mt-2">Languages</div>
+                            <div class="text-slate-300 pl-4">- Python, C, C++, MATLAB, Verilog, SQL, HTML, CSS, JavaScript</div>
+                            
+                            <div class="font-bold text-white mt-2">Tools</div>
+                            <div class="text-slate-300 pl-4">- Git/GitHub, Xilinx, Arduino, ESP32, Multisim, Proteus</div>
+                            
+                            <div class="font-bold text-white mt-2">CS Fundamentals</div>
+                            <div class="text-slate-300 pl-4">- DSA, Computer Networks (CN), Operating Systems (OS), COA</div>
+                            
+                            <div class="font-bold text-white mt-2">AI/ML</div>
+                            <div class="text-slate-300 pl-4">- Data preprocessing, Clustering, Evaluation, Visualization</div>
+                            
+                            <div class="font-bold text-white mt-2">Domains</div>
+                            <div class="text-slate-300 pl-4">- Embedded Systems, IoT, Software Dev, QA</div>
+                        `, 40);
+                    }
+                },
+                'experience': {
+                    description: 'View my work experience.',
+                    run: async (outputEl) => {
+                        await typeEffect(outputEl, `
+                            <div class="text-cyan-400 font-bold text-lg mb-2">Work Experience</div>
+                            
+                            <div class="font-bold text-white mt-3">Data Science Intern - Prodigy Infotech</div>
+                            <div class="text-slate-400 text-sm pl-4">Jul-Aug 2025</div>
+                            <ul class="list-disc list-inside ml-6 text-slate-300">
+                                <li>Preprocessed and visualized datasets using Python.</li>
+                                <li>Built ML models (regression, clustering, decision trees).</li>
+                                <li>Reported actionable insights to team leads.</li>
+                            </ul>
+                            
+                            <div class="font-bold text-white mt-3">Intern - Western Railways, Mumbai</div>
+                            <div class="text-slate-400 text-sm pl-4">Jan 2025</div>
+                            <ul class="list-disc list-inside ml-6 text-slate-300">
+                                <li>Practical training on SG/LSG coach systems, teamwork, and circuit configurations.</li>
+                            </ul>
+                            
+                            <div class="font-bold text-white mt-3">Intern - Technohacks EduTech, Nashik</div>
+                            <div class="text-slate-400 text-sm pl-4">Feb 2024</div>
+                            <ul class="list-disc list-inside ml-6 text-slate-300">
+                                <li>Developed responsive websites (HTML, CSS, JS), learned Git workflows and hosting.</li>
+                            </ul>
+                        `, 50);
+                    }
+                },
+                'education': {
+                    description: 'View my academic background.',
+                    run: async (outputEl) => {
+                        await typeEffect(outputEl, `
+                            <div class="text-cyan-400 font-bold text-lg mb-2">Education</div>
+                            
+                            <div class="font-bold text-white mt-3">B.E. EXTC - Atharva College of Engg., Mumbai Univ.</div>
+                            <div class="text-slate-400 text-sm pl-4">2022-2026 | CGPA: 6.54</div>
+                            
+                            <div class="font-bold text-white mt-3">HSC (PCMB) - Z.P. Kakani Vidyalaya</div>
+                            <div class="text-slate-400 text-sm pl-4">2022 | 83.67%</div>
+                            
+                            <div class="font-bold text-white mt-3">SSC - L.V.H. Academy</div>
+                            <div class="text-slate-400 text-sm pl-4">2020 | 78%</div>
+                        `, 50);
+                    }
+                },
+                'contact': {
+                    description: 'How to reach me.',
+                    run: async (outputEl) => {
+                        await typeEffect(outputEl, `
+                            <div class="text-cyan-400 font-bold text-lg mb-2">Contact Me</div>
+                            <div class="flex">
+                                <span class="text-yellow-400 w-24">Email:</span>
+                                <a href="mailto:atharvachandratre11@gmail.com" class="text-blue-400 hover:underline">atharvachandratre11@gmail.com</a>
+                            </div>
+                            <div class="flex">
+                                <span class="text-yellow-400 w-24">LinkedIn:</span>
+                                <a href="https://linkedin.com/in/9tharva" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">linkedin.com/in/9tharva</a>
+                            </div>
+                        `, 50);
+                    }
+                },
+                'clear': {
+                    description: 'Clear the terminal screen.',
+                    run: async (outputEl) => {
+                        // This one doesn't type, it just clears
+                        terminalOutput.innerHTML = '';
+                    }
+                }
+            };
+            
+            // --- END OF EDITABLE CONTENT ---
+
+            // Main command handler function
+            async function handleCommand(e) {
+                if (e.key === 'Enter' && !isTyping) {
+                    isTyping = true; // Set lock
+                    const command = terminalInput.value.trim().toLowerCase();
+                    e.preventDefault();
+                    
+                    // Disable input and remove it from the line
+                    terminalInput.disabled = true;
+                    terminalInput.remove();
+                    
+                    // Get the parent (the input line) and remove the cursor
+                    const inputLine = terminalOutput.lastChild;
+                    inputLine.querySelector('.cursor').remove();
+                    
+                    // Append the typed command as text
+                    const commandText = document.createElement('span');
+                    commandText.className = 'text-slate-100 ml-2';
+                    commandText.textContent = command;
+                    inputLine.appendChild(commandText);
+
+                    // Create the new div for the output
+                    const outputEl = document.createElement('div');
+                    outputEl.className = 'mt-1 mb-2'; // Add spacing
+                    terminalOutput.appendChild(outputEl);
+
+                    if (command) {
+                        if (commands[command]) {
+                            // Run the command
+                            await commands[command].run(outputEl);
+                        } else {
+                            // Show error
+                            await typeEffect(outputEl, `Command not found: <span class="text-red-400">${command}</span>. Type '<span class="text-yellow-400">help</span>' for a list of commands.`, 30);
+                        }
+                    }
+
+                    // After command finishes, create a new input line
+                    if (command !== 'clear') {
+                        createNewInputLine();
+                    } else {
+                        // 'clear' command is special, run welcome first
+                        const welcomeOutput = document.createElement('div');
+                        welcomeOutput.className = 'mt-1 mb-2';
+                        terminalOutput.appendChild(welcomeOutput);
+                        await commands['welcome'].run(welcomeOutput);
+                        createNewInputLine();
+                    }
+                    
+                    isTyping = false; // Release lock
+                }
+            }
+
+            // Handle nav button clicks
+            document.querySelectorAll('.command-btn').forEach(button => {
+                button.addEventListener('click', async (e) => {
+                    if (isTyping) return; // Don't allow clicks while typing
+                    
+                    const command = e.target.dataset.command;
+                    
+                    // Put command in input and simulate enter
+                    terminalInput.value = command;
+                    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+                    terminalInput.dispatchEvent(enterEvent);
+                });
+            });
+
+            // --- Initial setup ---
+            async function initTerminal() {
+                isTyping = true; // Lock input during welcome
+                const welcomeOutput = document.createElement('div');
+                welcomeOutput.className = 'mt-1 mb-2';
+                terminalOutput.appendChild(welcomeOutput);
+                
+                await commands['welcome'].run(welcomeOutput);
+                
+                createNewInputLine();
+                isTyping = false; // Release lock
+            }
+
+            initTerminal();
+        });
+    </script>
+</body>
+</html>
